@@ -97,9 +97,10 @@ pair_df
 
 ```{r}
 ( simple_df = terrain_data %>%
-  left_join(spectral_data, by = c("submitNm", "paired", "year",  "fireYr_unburned", "fireYr_burned", "estDepth_unburned", "estDepth_burned", "estDepth_diff")) %>%
-  left_join(cna_data, by = c("submitNm", "paired", "year",  "fireYr_unburned", "fireYr_burned", "estDepth_unburned", "estDepth_burned", "estDepth_diff")) %>%
-    mutate(tsf = year - fireYr_burned) 
+  left_join(spectral_data, by = c("submitNm", "siteId", "paired", "year",  "fireYr_unburned", "fireYr_burned", "fireId", "estDepth_unburned", "estDepth_burned", "estDepth_diff")) %>%
+  left_join(cna_data, by = c("submitNm", "siteId", "paired", "year",  "fireYr_unburned", "fireYr_burned", "estDepth_unburned", "estDepth_burned", "estDepth_diff")) %>%
+    mutate(tsf = year - fireYr_burned) %>%
+    drop_na(tsf)
 )
 
 ```

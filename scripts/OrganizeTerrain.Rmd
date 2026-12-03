@@ -53,7 +53,7 @@ raw_df = read_csv("../data/fire_alt/FireAltEstimatedRawData.csv")
 ```
 
 ```{r}
-terrain_var = read_csv("../data/ee_exports/2026-12-02_FireAlt_TerrainMetrics.csv")
+terrain_var = read_csv("../data/ee_exports/2026-12-03_FireAlt_TerrainMetrics.csv")
 ```
 
 # View Data
@@ -73,16 +73,16 @@ terrain_var %>% filter(distur == "unburned")
 ```
 ```{r}
 ( terrain_df = terrain_var %>% 
-  dplyr::select(submitNm, year, fireYr, paired, distur, estDepth, HLI, ruggedness) %>%
+  dplyr::select(submitNm, siteId, fireId, year, fireYr, paired, distur, estDepth, HLI, ruggedness) %>%
   drop_na(paired) %>%
-  group_by(submitNm, fireYr, paired, distur, year) %>%
+  group_by(submitNm, fireYr, siteId, fireId, paired, distur, year) %>%
     #filter(n() > 1) %>%
     summarize(estDepth = mean(estDepth),
               HLI = mean(HLI),
               ruggedness = mean(ruggedness),
               .groups = "drop") %>%
     pivot_wider(
-    id_cols     = c(submitNm, paired, year), # columns that identify a matched pair
+    id_cols     = c(submitNm, siteId, fireId, paired, year), # columns that identify a matched pair
     names_from  = distur,
     values_from = c(fireYr, estDepth, HLI, ruggedness),    # or: where(is.numeric) minus id cols
     names_glue  = "{.value}_{distur}"  # gives var1_burned, var1_unburned

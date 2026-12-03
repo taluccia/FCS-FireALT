@@ -51,7 +51,7 @@ raw_df = read_csv("../data/fire_alt/FireAltEstimatedRawData.csv")
 ```
 
 ```{r}
-cna = read_csv("../data/ee_exports/2026-12-02_FireAlt_CLimateNA.csv")
+cna = read_csv("../data/ee_exports/2026-12-03_FireAlt_CLimateNA.csv")
 ```
 
 # View Data
@@ -67,9 +67,9 @@ cna
 
 ```{r}
 ( climate_df = cna %>% 
-  dplyr::select(submitNm, year, fireYr, paired, distur, estDepth, PAS, MSP, DD5) %>%
+  dplyr::select(submitNm, siteId, fireId, year, fireYr, paired, distur, estDepth, PAS, MSP, DD5) %>%
   drop_na(paired) %>%
-  group_by(submitNm, fireYr, paired, distur, year) %>%
+  group_by(submitNm, fireYr,siteId, fireId, paired, distur, year) %>%
     #filter(n() > 1) %>%
     summarize(estDepth = mean(estDepth),
               PAS = mean(PAS),
@@ -77,7 +77,7 @@ cna
               DD5 = mean(DD5),
               .groups = "drop") %>%
     pivot_wider(
-    id_cols     = c(submitNm, paired, year), # columns that identify a matched pair
+    id_cols     = c(submitNm, siteId, fireId, paired, year), # columns that identify a matched pair
     names_from  = distur,
     values_from = c(fireYr, estDepth, PAS, MSP, DD5),    # or: where(is.numeric) minus id cols
     names_glue  = "{.value}_{distur}"  # gives var1_burned, var1_unburned

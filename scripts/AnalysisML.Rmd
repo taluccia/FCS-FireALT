@@ -10,7 +10,9 @@ output: html_document
 ```{r clear environment, include=FALSE}
 rm(list=ls())
 ```
-
+```{r}
+options(scipen = 999)
+```
 # Overview
 
 > **Project:** FCS-FireAlT

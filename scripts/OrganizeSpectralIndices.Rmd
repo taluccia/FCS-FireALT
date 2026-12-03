@@ -49,11 +49,11 @@ pair_df = read_csv("../data/fire_alt/FireALTEstimatedPairsBurnedUnburned.csv")
 raw_df = read_csv("../data/fire_alt/FireAltEstimatedRawData.csv")
 ```
 ```{r}
-file_1 = read_csv("../data/ee_exports/2026-12-02_multi_index/Fire_Alt_extractMultiIndex_2025.csv")
+file_1 = read_csv("../data/ee_exports/2026-12-03_multi_index/Fire_Alt_extractMultiIndex_2025.csv")
 ```
 
 ```{r}
-list <- list.files("../data/ee_exports/2026-12-02_multi_index", full.names = TRUE, pattern = "*.csv")
+list <- list.files("../data/ee_exports/2026-12-03_multi_index", full.names = TRUE, pattern = "*.csv")
 ```
 
 # View Data
@@ -82,7 +82,7 @@ read_and_label_csv <- function(csv_list) {
       extra = "merge"
     ) %>%
     dplyr::select(-any_of(c(".geo", "system:index", "pixel_qa"))) %>%
-    dplyr::select(submitNm, year, fireYr, paired, distur, estDepth, dataYear, nbr, ndvi, ndwi) %>%
+    dplyr::select(submitNm,siteId, fireId, year, fireYr, paired, distur, estDepth, dataYear, nbr, ndvi, ndwi) %>%
   filter(as.numeric(dataYear) == as.numeric(year))
 }
 
@@ -101,9 +101,9 @@ mi_data
 
 ```{r}
 ( spectral_df = mi_data %>% 
-  dplyr::select(submitNm, year, fireYr, paired, distur, estDepth, nbr, ndvi, ndwi) %>%
+  dplyr::select(submitNm, siteId, fireId, year, fireYr, paired, distur, estDepth, nbr, ndvi, ndwi) %>%
   drop_na(paired) %>%
-  group_by(submitNm, fireYr, paired, distur, year) %>%
+  group_by(submitNm, fireYr, siteId, fireId, paired, distur, year) %>%
     #filter(n() > 1) %>%
     summarize(estDepth = mean(estDepth),
               nbr = mean(nbr),
@@ -111,7 +111,7 @@ mi_data
               ndwi = mean(ndwi),
               .groups = "drop") %>%
     pivot_wider(
-    id_cols     = c(submitNm, paired, year), # columns that identify a matched pair
+    id_cols     = c(submitNm, siteId, fireId, paired, year), # columns that identify a matched pair
     names_from  = distur,
     values_from = c(fireYr, estDepth, nbr, ndvi, ndwi),    # or: where(is.numeric) minus id cols
     names_glue  = "{.value}_{distur}"  # gives var1_burned, var1_unburned

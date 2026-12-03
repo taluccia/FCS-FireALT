@@ -52,6 +52,13 @@ pair_df
 raw_df
 ```
 
+```{r}
+
+n_distinct(raw_df$plotId)
+n_distinct(raw_df$siteId)
+n_distinct(raw_df$fireId)
+```
+
 # Summarise raw based on pair and lat lon
 
 ```{r}
@@ -159,7 +166,7 @@ df_to_sf <- function(x){
 ( raw_pts = raw_df %>% 
     df_to_sf() %>%
     filter(cntryId %in% c("US", "CA")) %>%
-    dplyr::select(submitNm, year, lat, lon,distur,paired, fireYr, estDepth)
+    dplyr::select(submitNm, year, lat, lon,distur, paired, fireYr, fireId, siteId, estDepth)
   )
 ```
 
@@ -179,6 +186,6 @@ st_write(alt_pts, "../outputs/shapefile/2026-05-13_FireAltPoints.shp", driver="E
 ```
 
 ```{r eval=FALSE, include=FALSE}
-st_write(raw_pts, "../outputs/shapefile/2026-12-02_FireAltRawPoints.shp", driver="ESRI Shapefile")
+st_write(raw_pts, "../outputs/shapefile/2026-12-03_FireAltRawPoints.shp", driver="ESRI Shapefile")
 ```
 
