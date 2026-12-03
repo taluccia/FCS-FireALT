@@ -1,0 +1,177 @@
+---
+title: "FlowChart"
+author: "Anna Talucci"
+date: "2026-07-11"
+output: html_document
+---
+
+
+```{r}
+library(DiagrammeR)
+```
+
+```{r}
+grViz("
+digraph h1 {
+  graph [layout = dot, rankdir = TB, splines = true]
+  node [shape = box, style = 'rounded,filled', fontname = Helvetica, fontsize = 11]
+
+  burn      [label = 'Burn severity\\nRate driver', fillcolor = '#D3D1C7']
+  organic   [label = 'Organic layer\\nSets baseline', fillcolor = '#D3D1C7']
+  veg       [label = 'Vegetation\\nFeedback loop', fillcolor = '#D3D1C7']
+  snow      [label = 'Snow dynamics\\nInsulation', fillcolor = '#D3D1C7']
+  trajectory [label = 'Active layer\\nrecovery trajectory', fillcolor = '#9FE1CB']
+
+  burn -> trajectory
+  organic -> trajectory
+  veg -> trajectory
+  snow -> trajectory
+}
+")
+
+```
+
+# ==============================================================
+# Conceptual framework figures for post-fire active layer recovery
+# Panel A: H1 - drivers of active layer recovery trajectory
+# Panel B: H2 - ecological and geomorphic consequences
+# ==============================================================
+
+# install.packages(c("DiagrammeR", "DiagrammeRsvg", "rsvg"))
+```{r}
+library(DiagrammeR)
+library(DiagrammeRsvg)
+library(rsvg)
+```
+
+# --------------------------------------------------------------
+# Panel A: drivers -> active layer recovery trajectory (H1)
+# --------------------------------------------------------------
+
+```{r}
+panel_a <- grViz("
+digraph h1 {
+
+  graph [layout = dot, rankdir = TB, splines = line,
+         nodesep = 0.4, ranksep = 0.6, bgcolor = transparent]
+
+  node [shape = box, style = 'rounded,filled', fontname = Helvetica,
+        fontsize = 12, fontcolor = '#2C2C2A', penwidth = 0.75,
+        color = '#888780', margin = '0.15,0.1']
+
+  edge [color = '#5F5E5A', penwidth = 0.75, arrowsize = 0.6]
+
+  // drivers - neutral gray
+  burn    [label = 'Burn severity\\nRate driver',      fillcolor = '#F1EFE8']
+  organic [label = 'Organic layer\\nSets baseline',    fillcolor = '#F1EFE8']
+  veg     [label = 'Vegetation\\nFeedback loop',        fillcolor = '#F1EFE8']
+  snow    [label = 'Snow dynamics\\nInsulation',        fillcolor = '#F1EFE8']
+
+  // outcome - teal
+  trajectory [label = 'Active layer recovery trajectory\\nDecadal timescale',
+              fillcolor = '#E1F5EE', color = '#0F6E56']
+
+  { rank = same; burn; organic; veg; snow }
+
+  burn    -> trajectory
+  organic -> trajectory
+  veg     -> trajectory
+  snow    -> trajectory
+}
+")
+
+panel_a
+```
+# --------------------------------------------------------------
+# Panel B: trajectory -> ecological & geomorphic consequences (H2)
+# --------------------------------------------------------------
+```{r}
+panel_b <- grViz("
+digraph h2 {
+
+  graph [layout = dot, rankdir = TB, splines = line,
+         nodesep = 0.5, ranksep = 0.5, bgcolor = transparent]
+
+  node [shape = box, style = 'rounded,filled', fontname = Helvetica,
+        fontsize = 12, fontcolor = '#2C2C2A', penwidth = 0.75,
+        margin = '0.15,0.1']
+
+  edge [color = '#888780', penwidth = 0.75, arrowsize = 0.6]
+
+  trajectory [label = 'Active layer trajectory',
+              fillcolor = '#F1EFE8', color = '#888780']
+
+  // recovery pathway - teal
+  recovery [label = 'Recovery\\nReturns to pre-fire',
+            fillcolor = '#E1F5EE', color = '#0F6E56']
+  shrub    [label = 'Shrub succession\\nCommunity recovery',
+            fillcolor = '#E1F5EE', color = '#0F6E56']
+  subs_lo  [label = 'Minimal subsidence\\nLittle permafrost loss',
+            fillcolor = '#E1F5EE', color = '#0F6E56']
+
+  // deepening pathway - coral
+  deepen   [label = 'Persistent deepening\\nWaterlogging or talik',
+            fillcolor = '#FAECE7', color = '#993C1D']
+  sedge    [label = 'Sedge-moss dominance\\nAltered soil moisture',
+            fillcolor = '#FAECE7', color = '#993C1D']
+  subs_hi  [label = 'Ground subsidence\\nThermokarst development',
+            fillcolor = '#FAECE7', color = '#993C1D']
+
+  trajectory -> recovery
+  trajectory -> deepen
+
+  recovery -> shrub -> subs_lo
+  deepen   -> sedge -> subs_hi
+
+  { rank = same; recovery; deepen }
+  { rank = same; shrub; sedge }
+  { rank = same; subs_lo; subs_hi }
+}
+")
+
+panel_b
+```
+# --------------------------------------------------------------
+# Export both panels as vector SVG / PDF for polishing in Inkscape
+# --------------------------------------------------------------
+
+```{r}
+# Panel A
+panel_a %>%
+  export_svg() %>%
+  charToRaw() %>%
+  rsvg_svg("panel_a_drivers.svg")
+
+panel_a %>%
+  export_svg() %>%
+  charToRaw() %>%
+  rsvg_pdf("panel_a_drivers.pdf")
+
+# Panel B
+panel_b %>%
+  export_svg() %>%
+  charToRaw() %>%
+  rsvg_svg("panel_b_consequences.svg")
+
+panel_b %>%
+  export_svg() %>%
+  charToRaw() %>%
+  rsvg_pdf("panel_b_consequences.pdf")
+
+# --------------------------------------------------------------
+# Notes
+# --------------------------------------------------------------
+# - Both SVGs are fully vector - scale to any size without quality loss.
+# - Open the .svg files in Inkscape to:
+#     * fine-tune node spacing/curve routing (Graphviz's layout engine
+#       makes its own decisions and won't always match hand-placed SVG)
+#     * add panel labels "A" / "B" for a combined manuscript figure
+#     * swap fonts to match journal style guide
+#     * combine panel_a_drivers.svg + panel_b_consequences.svg into one
+#       multi-panel figure (File > Import in Inkscape, or use a
+#       document template with two artboards)
+# - Colors used here match the earlier concept sketches:
+#     gray  #F1EFE8 fill / #888780 stroke -> neutral / driver nodes
+#     teal  #E1F5EE fill / #0F6E56 stroke -> recovery pathway
+#     coral #FAECE7 fill / #993C1D stroke -> degradation pathway
+```

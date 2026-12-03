@@ -1,0 +1,477 @@
+---
+title: "Analysis ML"
+author: "Anna Talucci"
+date: "2026-12-02"
+output: html_document
+---
+
+
+
+```{r clear environment, include=FALSE}
+rm(list=ls())
+```
+
+# Overview
+
+> **Project:** FCS-FireAlT
+>
+> **Purpose:** ML analysis
+>
+> **Inputs:** From organize Variable scripts
+
+>
+> **Output:** csv
+>
+> **Status:** 🚧 in progress
+>
+> **Updated:** 2026-12-02
+
+
+
+# Packages
+
+```{r}
+
+#library(FactoMineR)  # For PCA
+#library(factoextra)  # For visualization
+library(rpart)
+library(rpart.plot)# for visualizing a decision tree
+
+library(tidymodels)  # for the tune package, along with the rest of tidymodels
+library(finetune)
+# Helper packages
+library(rpart.plot)  
+library(vip)         # for variable importance plots
+library(MASS)
+library(randomForest)
+library(caret)
+library(ranger)
+library(xgboost)
+library(kernlab)
+library(yardstick)
+library(rsample)
+
+library(tidyverse)
+library(purrr)
+library(stringr)
+```
+
+# Data
+
+```{r}
+data = read_csv("../outputs/data4analysis/2026-12-03_terrain_climate_spectral_diff_4analysis.csv")
+```
+
+# Finalize columns of interest
+
+```{r}
+colSums(is.na(data))
+```
+
+```{r}
+( df = data %>% dplyr::select(paired, year, fireYr_burned, estDepth_diff, HLI_diff, ruggedness_diff, nbr_diff, ndvi_diff, ndwi_diff, PAS_diff, MSP_diff, DD5_diff, tsf) %>% drop_na() )
+```
+
+
+
+# Model Comparisons
+
+```{r}
+# Set seed for reproducibility
+set.seed(123)
+ # <-- update to your dataframe
+
+# Split data (group-based, same structure as before)
+df_split <- group_initial_split(df, group = fireYr_burned, prop = 0.8)
+df_train <- training(df_split)
+df_test  <- testing(df_split)
+
+# 5-fold group cross-validation
+cv_folds <- vfold_cv(df_train, v = 5)
+
+# ── Recipes ──────────────────────────────────────────────────────────────────
+# Update outcome variable name (replace `outcome` with your continuous variable)
+base_recipe <- recipe(estDepth_diff ~ ., data = df_train) %>%
+  update_role(paired, fireYr_burned, new_role = "id") %>%
+  step_rm() %>%      # list them explicitly
+  step_novel(all_nominal_predictors()) %>%
+  step_unknown(all_nominal_predictors()) %>%
+  step_impute_median(all_numeric_predictors()) %>%
+  step_zv(all_predictors()) %>%
+  step_dummy(all_nominal_predictors())
+
+norm_recipe <- base_recipe %>%
+  step_normalize(all_numeric_predictors())
+
+# ── Model Specs ───────────────────────────────────────────────────────────────
+# Linear Regression (replaces logistic_reg)
+lm_spec <- linear_reg() %>%
+  set_engine("lm") %>%
+  set_mode("regression")
+
+# SVM Linear
+#svm_linear_spec <- svm_linear(cost = tune()) %>%
+ # set_engine("kernlab") %>%
+  #set_mode("regression")          # <-- changed
+
+# SVM Radial
+#svm_rbf_spec <- svm_rbf(cost = tune(), rbf_sigma = tune()) %>%
+  #set_engine("kernlab") %>%
+  #set_mode("regression")          # <-- changed
+
+# Decision Tree
+tree_spec <- decision_tree(cost_complexity = tune(), tree_depth = tune()) %>%
+  set_engine("rpart") %>%
+  set_mode("regression")          # <-- changed
+
+# Random Forest
+rf_spec <- rand_forest(mtry = tune(), min_n = tune(), trees = 500) %>%
+  set_engine("ranger", importance = "permutation") %>%
+  set_mode("regression")          # <-- changed
+
+# XGBoost
+xgb_spec <- boost_tree(trees = 500, learn_rate = tune(), mtry = tune(), tree_depth = tune()) %>%
+  set_engine("xgboost") %>%
+  set_mode("regression")          # <-- changed
+
+# ── Workflows ─────────────────────────────────────────────────────────────────
+lm_wf <- workflow() %>%
+  add_model(lm_spec) %>%
+  add_recipe(base_recipe)
+
+#svm_linear_wf <- workflow() %>%
+  #add_model(svm_linear_spec) %>%
+  #add_recipe(norm_recipe)
+
+#svm_rbf_wf <- workflow() %>%
+  #add_model(svm_rbf_spec) %>%
+  #add_recipe(norm_recipe)
+
+tree_wf <- workflow() %>%
+  add_model(tree_spec) %>%
+  add_recipe(base_recipe)
+
+rf_wf <- workflow() %>%
+  add_model(rf_spec) %>%
+  add_recipe(base_recipe)
+
+xgb_wf <- workflow() %>%
+  add_model(xgb_spec) %>%
+  add_recipe(base_recipe)
+
+# ── Regression Metrics (replaces classification metrics) ──────────────────────
+my_metrics <- yardstick::metric_set(
+  yardstick::rmse,    # root mean squared error (primary tuning metric)
+  yardstick::rsq,     # R-squared
+  yardstick::mae,     # mean absolute error
+  yardstick::mape,    # mean absolute percentage error
+  yardstick::huber_loss  # robust to outliers
+)
+
+# ── Tune / Fit ────────────────────────────────────────────────────────────────
+tune_results <- list(
+  lm = fit_resamples(lm_wf, resamples = cv_folds, metrics = my_metrics,
+                     control = control_resamples(save_pred = TRUE)),
+
+  #svm_linear = tune_grid(svm_linear_wf, resamples = cv_folds, grid = 10,metrics = my_metrics),
+
+  #svm_rbf    = tune_grid(svm_rbf_wf,    resamples = cv_folds, grid = 10, metrics = my_metrics),
+
+  tree       = tune_grid(tree_wf,       resamples = cv_folds, grid = 10,
+                         metrics = my_metrics),
+
+  rf         = tune_grid(rf_wf,         resamples = cv_folds, grid = 10,
+                         metrics = my_metrics),
+
+  xgb        = tune_grid(xgb_wf,        resamples = cv_folds, grid = 10,
+                         metrics = my_metrics)
+)
+
+# ── Compare Models ────────────────────────────────────────────────────────────
+library(purrr)
+results_df <- map_dfr(tune_results, ~collect_metrics(.x), .id = "model")
+
+# Select best model per RMSE (lower is better, so use slice_min)
+best_models <- results_df %>%
+  filter(.metric == "rmse") %>%
+  group_by(model) %>%
+  slice_min(mean, n = 1) %>%
+  arrange(mean)
+
+print(best_models)
+```
+
+```{r eval=FALSE, include=FALSE}
+write.csv(best_models, '../outputs/analysis_ml/2026-12-03_MLSelection.csv', row.names=F)
+```
+
+
+
+# ── 1. Finalize & Fit Best RF on Full Training Data ──────────────────────────
+```{r}
+best_rf_params <- tune_results$rf %>%
+  select_best(metric = "rmse")
+
+final_rf_wf <- rf_wf %>%
+  finalize_workflow(best_rf_params)
+```
+# Fit on training data, evaluate on test set in one step
+```{r}
+final_fit <- last_fit(final_rf_wf, df_split, metrics = my_metrics)
+```
+
+# ── 2. Test Set Performance Metrics (for reporting) ───────────────────────────
+```{r}
+test_metrics <- collect_metrics(final_fit)
+print(test_metrics)
+```
+# Predictions vs actuals
+```{r}
+test_predictions <- collect_predictions(final_fit)
+```
+
+# Observed vs predicted plot
+```{r}
+ggplot(test_predictions, aes(x = estDepth_diff, y = .pred)) +
+  geom_point(alpha = 0.5) +
+  geom_abline(slope = 1, intercept = 0, color = "red", linetype = "dashed") +
+  labs(x = "Observed", y = "Predicted", title = "Observed vs. Predicted (Test Set)") +
+  theme_minimal()
+```
+# Residual plot
+```{r}
+test_predictions %>%
+  mutate(residual = estDepth_diff - .pred) %>%
+  ggplot(aes(x = .pred, y = residual)) +
+  geom_point(alpha = 0.5) +
+  geom_hline(yintercept = 0, color = "red", linetype = "dashed") +
+  labs(x = "Predicted", y = "Residual", title = "Residual Plot") +
+  theme_minimal()
+```
+
+# ── 3. Extract Final Fitted Model Object ──────────────────────────────────────
+```{r}
+final_model <- extract_fit_parsnip(final_fit)
+```
+
+# Tuned hyperparameters (mtry, min_n) — report these in your methods
+```{r}
+best_rf_params
+```
+# ── 4. Variable Importance ────────────────────────────────────────────────────
+```{r}
+library(vip)
+```
+
+```{r}
+vip(final_model, num_features = 20) +
+  labs(title = "Variable Importance (Impurity)") +
+  theme_minimal()
+```
+# As a table for reporting
+```{r}
+importance_df <- vi(final_model) %>%
+  arrange(desc(Importance))
+print(importance_df)
+```
+
+```{r}
+# 1. Finalize the workflow with your best parameters
+final_wf_spec <- rf_wf %>%
+  finalize_workflow(select_best(tune_results$rf, metric = "rmse"))
+
+# 2. FIT the workflow (This is the missing step!)
+final_rf_fit <- final_wf_spec %>%
+  fit(data = df_train)
+
+# 3. Now extract importance from the FITTED object
+library(vip)
+top_vars <- final_rf_fit %>%
+  extract_fit_parsnip() %>%
+  vi() %>%
+  slice_max(Importance, n = 10) %>%
+  pull(Variable)
+
+print(top_vars)
+```
+# ── 5. Partial Dependence Plots ───────────────────────────────────────────────
+
+```{r}
+# ── Partial Dependence Plots (workflow-based approach) ────────────────────────
+library(pdp)
+```
+# Now run PDPs with cleaned variable list
+pdp_plots <- map(top_vars_clean, function(var) {
+  
+  # 1. Generate the Partial Dependence data
+  pd <- partial(final_wf_fit,
+                pred.var = var,
+                pred.fun = pred_wrapper,
+                train = df_train,
+                grid.pts = 100,      # SMOOTHES continuous lines (fixes the jagged look)
+                ice = FALSE)
+  
+  # 2. handle continuous vs categorical separately
+  if (is.numeric(df_train[[var]])) {
+    # CONTINUOUS PLOT
+    ggplot(pd, aes(x = .data[[var]], y = yhat)) +
+      geom_line(color = "steelblue", linewidth = 1.2) +
+      # Use a proper confidence interval if available, otherwise simplify
+      labs(title = paste("PDP:", var), x = var, y = "Predicted Albedo") +
+      coord_cartesian(ylim = c(0, 1)) + # FORCES Y-axis to albedo scale (0-1)
+      theme_minimal()
+      
+  } else {
+    # CATEGORICAL PLOT
+    # We use geom_col, but ensure we aren't summing yhat
+    ggplot(pd, aes(x = .data[[var]], y = yhat)) +
+      geom_col(fill = "steelblue", width = 0.6) +
+      labs(title = paste("PDP:", var), x = var, y = "Predicted Albedo") +
+      coord_cartesian(ylim = c(0, 1)) + # FORCES Y-axis to albedo scale (0-1)
+      theme_minimal()
+  }
+})
+
+# Display the fixed plots
+wrap_plots(pdp_plots, ncol = 2)
+
+```{r}
+# Add as.numeric() to ensure it returns a simple list of numbers
+pred_wrapper <- function(object, newdata) {
+  results <- predict(object, new_data = newdata)
+  return(as.numeric(results$.pred)) # Force to numeric vector
+}
+```
+
+```{r}
+
+
+# Try just one variable manually
+pd_test <- partial(final_rf_fit, 
+                   pred.var = "tsf", 
+                   pred.fun = pred_wrapper, 
+                   train = df_train,
+                   grid.pts = 20) # Start small
+
+# Check the data frame it created
+head(pd_test)
+
+# Plot it using standard PDP plotting first to see if it works
+plotPartial(pd_test)
+```
+
+```{r}
+# 1. Generate the data without ICE to get the average only
+pd_cat <- partial(final_rf_fit, 
+                  pred.var = "HLI_diff", 
+                  pred.fun = pred_wrapper, 
+                  train = df_train,
+                  ice = FALSE) # Setting this to FALSE ensures one value per category
+
+# 2. Plot with a fixed Y-axis
+ggplot(pd_cat, aes(x = HLI_diff, y = yhat)) +
+  geom_col(fill = "steelblue", width = 0.6) +
+  # Force the Y-axis to be realistic for Albedo
+  coord_cartesian(ylim = c(0, 0.5)) + 
+  theme_minimal() +
+  labs(
+    title = "HLI",
+    subtitle = "Partial Dependence Plot (Average Effect)",
+    x = "",
+    y = "HLI (0-1 Scale)"
+  )
+```
+
+
+
+```{r}
+pd_veg_ice <- partial(final_rf_fit, 
+                      pred.var = "veg_type", 
+                      pred.fun = pred_wrapper, 
+                      train = df_train, 
+                      ice = TRUE)
+
+# This will show a separate dot/line for every observation
+ggplot(pd_veg_ice, aes(x = veg_type, y = yhat, group = yhat.id)) +
+  geom_line(alpha = 0.05) + 
+  theme_minimal()
+```
+
+
+# ── 6. Cross-Validation Performance (for reporting) ───────────────────────────
+# CV metrics from tuning (what the model saw during selection)
+```{r}
+cv_metrics <- tune_results$rf %>%
+  collect_metrics() %>%
+  filter(.config == best_rf_params$.config)
+print(cv_metrics)
+```
+
+```{r}
+df
+```
+
+```{r}
+df_train
+```
+```{r}
+ranger_model <- extract_fit_engine(final_fit)
+
+# Use the fitted workflow's own prepped recipe, not a fresh prep()
+rec_fit <- extract_recipe(final_fit)
+
+X_train_df <- bake(rec_fit, new_data = df_train, all_predictors())
+
+# Keep exactly the features the model was trained on, in the same order
+feat <- ranger_model$forest$independent.variable.names
+X_train_df <- X_train_df[, feat]
+
+# Check
+setdiff(feat, names(X_train_df))   # should be character(0)
+```
+
+```{r}
+pred_fun <- function(object, newdata) {
+  predict(object, data = newdata)$predictions
+}
+
+set.seed(123)
+shap_vals <- fastshap::explain(
+  ranger_model,
+  X = X_train_df,
+  pred_wrapper = pred_fun,
+  nsim = 50,
+  adjust = TRUE
+)
+
+sv <- shapviz(shap_vals, X = X_train_df)
+```
+
+```{r}
+library(shapviz)
+library(fastshap)
+
+# Extract ranger model and prep training matrix
+ranger_model <- extract_fit_engine(final_fit)
+X_train <- bake(prep(base_recipe), new_data = df_train) %>%
+  dplyr::select(HLI_diff:tsf) %>%
+  as.matrix()
+
+# Compute SHAP values
+shap_vals <- explain(ranger_model, X = X_train, nsim = 50, adjust = TRUE,
+                     pred_wrapper = function(model, newdata)
+                       predict(model, data = newdata)$predictions)
+
+sv <- shapviz(shap_vals, X = bake(prep(base_recipe),
+                                   new_data = df_train) %>% dplyr::select(HLI_diff:tsf))
+
+
+
+```
+```{r}
+# Beeswarm plot — shows direction + magnitude of each predictor
+sv_importance(sv, kind = "beeswarm")
+# See the top 10 variables according to SHAP
+sv_importance(sv, kind = "bar")
+```
+

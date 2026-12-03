@@ -1,0 +1,157 @@
+---
+title: "Organize all data"
+author: "Anna Talucci"
+date: "2026-11-29"
+output: html_document
+---
+
+```{r clear environment, include=FALSE}
+rm(list=ls())
+```
+
+
+# Overview
+
+> **Project:** FCS-FireAlT
+>
+> **Purpose:** finalize DF for analysis
+>
+> **Inputs:** From organize Variable scripts
+
+>
+> **Output:** csv
+>
+> **Status:** 🚧 in progress
+>
+> **Updated:** 2026-11-29
+
+
+**NOTE:** will need to organize by pairs to calculate variables for analysis 
+
+
+```{r}
+if (!require("pacman")) {
+  install.packages("pacman")
+}
+
+pacman::p_load(
+  tidyverse,
+  sf,
+  mapview,
+  naniar
+)
+
+```
+
+# Data
+
+```{r}
+pair_df = read_csv("../data/fire_alt/FireALTEstimatedPairsBurnedUnburned.csv")
+```
+
+```{r}
+cna_data = read_csv("../outputs/data4analysis/2026-12-03_Climate_4Analysis.csv")
+terrain_data = read_csv("../outputs/data4analysis/2026-12-03_Terrain_4Analysis.csv")
+spectral_data = read_csv( "../outputs/data4analysis/2026-12-03_spectral_4Analysis.csv")
+```
+
+
+# View Data
+
+```{r}
+cna_data
+terrain_data
+spectral_data
+```
+
+```{r}
+pair_df
+```
+
+# Select Variables for each DF
+
+```{r}
+( pair_data_simple = pair_df %>% 
+  dplyr::select(paired,distur, fireYr, year, tsf, biome, estDepth, n) %>%
+    group_by(paired, distur, year) %>%
+    #filter(n() > 1) %>%
+    summarize(tsf = max(tsf),
+              estDepth = mean(estDepth),
+              .groups = "drop") %>%
+    pivot_wider(
+    id_cols     = c(paired, year), # columns that identify a matched pair
+    names_from  = distur,
+    values_from = c(tsf, estDepth),    # or: where(is.numeric) minus id cols
+    names_glue  = "{.value}_{distur}"  # gives var1_burned, var1_unburned
+  ) %>%
+  # unnest(tsf_burned:estDepth_unburned, keep_empty = TRUE) %>%
+    group_by(paired) %>%
+  fill(ends_with("_unburned"), .direction = "downup") %>%
+  ungroup() %>%
+  mutate(estDepth_diff = estDepth_burned - estDepth_unburned)
+
+)
+```
+
+# Join dataframes
+
+```{r}
+( simple_df = terrain_data %>%
+  left_join(spectral_data, by = c("submitNm", "paired", "year",  "fireYr_unburned", "fireYr_burned", "estDepth_unburned", "estDepth_burned", "estDepth_diff")) %>%
+  left_join(cna_data, by = c("submitNm", "paired", "year",  "fireYr_unburned", "fireYr_burned", "estDepth_unburned", "estDepth_burned", "estDepth_diff")) %>%
+    mutate(tsf = year - fireYr_burned) 
+)
+
+```
+
+
+```{r}
+write_csv(simple_df, "../outputs/data4analysis/2026-12-03_terrain_climate_spectral_diff_4analysis.csv")
+
+```
+
+
+# Analysis variable calculations
+
+- Time since fire (flexible form)
+- Unburned ALD (baseline)
+- Day of year of sampling (or difference)
+- Summer warmth, period or sampling year (one metric)
+- Precipitation or moisture (one metric)
+- Elevation
+- TWI
+- Northness or potential solar radiation
+- Soil/drainage or surficial geology class (watch the number of dummy levels)
+- Permafrost probability or ground ice
+- Vegetation difference index 1 (e.g., NBR or NDMI)
+- Vegetation difference index 2 (e.g., NDVI or tasseled cap greenness)
+
+```{r}
+all_pair %>%
+  dplyr::select(distur, paired, fireYr, year,  estDepth, n, HLI, ruggedness, nbr, ndvi,ndwi, Tmax_wt, Tmax_sm, PAS) %>%
+  group_by(paired, year, fireYr, distur) %>%
+  filter(n() > 1) 
+```
+
+
+```{r}
+all_pair %>%
+  dplyr::select(distur, paired, fireYr, year,  estDepth, n, HLI, ruggedness, nbr, ndvi,ndwi, Tmax_wt, Tmax_sm, PAS) %>%
+  pivot_wider(
+    id_cols     = c(paired, year), # columns that identify a matched pair
+    names_from  = distur,
+    values_from = c(fireYr, HLI:PAS),    # or: where(is.numeric) minus id cols
+    names_glue  = "{.value}_{distur}"  # gives var1_burned, var1_unburned
+  )
+```
+
+library(dplyr)
+library(tidyr)
+
+df_wide <- df %>%
+  pivot_wider(
+    id_cols     = c(site, year),          # columns that identify a matched pair
+    names_from  = disturbance,
+    values_from = c(var1, var2, var3),    # or: where(is.numeric) minus id cols
+    names_glue  = "{.value}_{disturbance}"  # gives var1_burned, var1_unburned
+  )

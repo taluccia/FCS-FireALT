@@ -1,0 +1,104 @@
+---
+title: "Organize Terrain"
+author: "Anna Talucci"
+date: "2026-11-29"
+output: html_document
+---
+
+
+
+
+```{r clear environment, include=FALSE}
+rm(list=ls())
+```
+
+
+# Overview
+
+> **Project:** FCS-FireAlT
+>
+> **Purpose:** Study area clusters
+>
+> **Inputs:** From SpatializeData.Rmd script
+
+>
+> **Output:** shapefile for EE
+>
+> **Status:** 🚧 in progress
+>
+> **Updated:** 2026-11-24
+
+
+
+
+
+```{r}
+if (!require("pacman")) {
+  install.packages("pacman")
+}
+
+pacman::p_load(
+  tidyverse,
+  sf,
+  mapview
+)
+
+```
+
+# Data
+
+```{r}
+pair_df = read_csv("../data/fire_alt/FireALTEstimatedPairsBurnedUnburned.csv")
+raw_df = read_csv("../data/fire_alt/FireAltEstimatedRawData.csv")
+```
+
+```{r}
+terrain_var = read_csv("../data/ee_exports/2026-12-02_FireAlt_TerrainMetrics.csv")
+```
+
+# View Data
+
+```{r}
+pair_df
+raw_df
+```
+
+```{r}
+terrain_var
+```
+
+
+```{r}
+terrain_var %>% filter(distur == "unburned")
+```
+```{r}
+( terrain_df = terrain_var %>% 
+  dplyr::select(submitNm, year, fireYr, paired, distur, estDepth, HLI, ruggedness) %>%
+  drop_na(paired) %>%
+  group_by(submitNm, fireYr, paired, distur, year) %>%
+    #filter(n() > 1) %>%
+    summarize(estDepth = mean(estDepth),
+              HLI = mean(HLI),
+              ruggedness = mean(ruggedness),
+              .groups = "drop") %>%
+    pivot_wider(
+    id_cols     = c(submitNm, paired, year), # columns that identify a matched pair
+    names_from  = distur,
+    values_from = c(fireYr, estDepth, HLI, ruggedness),    # or: where(is.numeric) minus id cols
+    names_glue  = "{.value}_{distur}"  # gives var1_burned, var1_unburned
+  ) %>%
+  unnest(fireYr_unburned:ruggedness_burned, keep_empty = TRUE) %>%
+  group_by(paired) %>%
+  fill(ends_with("_unburned"), .direction = "downup") %>%
+  ungroup() %>%
+  mutate(estDepth_diff = estDepth_burned - estDepth_unburned,
+         HLI_diff = HLI_burned - HLI_unburned,
+         ruggedness_diff = ruggedness_burned - ruggedness_unburned) 
+)
+```
+
+
+
+```{r}
+write_csv(terrain_df, "../outputs/data4analysis/2026-12-03_Terrain_4Analysis.csv")
+```

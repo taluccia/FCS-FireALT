@@ -1,0 +1,99 @@
+---
+title: "Organize CNA"
+author: "Anna Talucci"
+date: "2026-11-29"
+output: html_document
+---
+https://gee-community-catalog.org/projects/aogcm_cmip6/#post-processing-for-google-earth-engine-v73
+
+```{r clear environment, include=FALSE}
+rm(list=ls())
+```
+
+
+# Overview
+
+> **Project:** FCS-FireAlT
+>
+> **Purpose:** Study area clusters
+>
+> **Inputs:** From SpatializeData.Rmd script
+
+>
+> **Output:** shapefile for EE
+>
+> **Status:** 🚧 in progress
+>
+> **Updated:** 2026-11-24
+
+
+
+
+
+```{r}
+if (!require("pacman")) {
+  install.packages("pacman")
+}
+
+pacman::p_load(
+  tidyverse,
+  sf,
+  mapview
+)
+
+```
+
+# Data
+
+```{r}
+pair_df = read_csv("../data/fire_alt/FireALTEstimatedPairsBurnedUnburned.csv")
+raw_df = read_csv("../data/fire_alt/FireAltEstimatedRawData.csv")
+```
+
+```{r}
+cna = read_csv("../data/ee_exports/2026-12-02_FireAlt_CLimateNA.csv")
+```
+
+# View Data
+
+```{r}
+pair_df
+raw_df
+```
+
+```{r}
+cna
+```
+
+```{r}
+( climate_df = cna %>% 
+  dplyr::select(submitNm, year, fireYr, paired, distur, estDepth, PAS, MSP, DD5) %>%
+  drop_na(paired) %>%
+  group_by(submitNm, fireYr, paired, distur, year) %>%
+    #filter(n() > 1) %>%
+    summarize(estDepth = mean(estDepth),
+              PAS = mean(PAS),
+              MSP = mean(MSP),
+              DD5 = mean(DD5),
+              .groups = "drop") %>%
+    pivot_wider(
+    id_cols     = c(submitNm, paired, year), # columns that identify a matched pair
+    names_from  = distur,
+    values_from = c(fireYr, estDepth, PAS, MSP, DD5),    # or: where(is.numeric) minus id cols
+    names_glue  = "{.value}_{distur}"  # gives var1_burned, var1_unburned
+  ) %>%
+  unnest(fireYr_unburned:DD5_burned, keep_empty = TRUE) %>%
+  group_by(paired) %>%
+  fill(ends_with("_unburned"), .direction = "downup") %>%
+  ungroup() %>%
+  mutate(estDepth_diff = estDepth_burned - estDepth_unburned,
+         PAS_diff = PAS_burned - PAS_unburned,
+         MSP_diff = MSP_burned - MSP_unburned,
+         DD5_diff = DD5_burned - DD5_unburned) 
+)
+```
+
+
+```{r}
+write_csv(climate_df, "../outputs/data4analysis/2026-12-03_Climate_4Analysis.csv")
+```

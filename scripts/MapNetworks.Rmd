@@ -1,0 +1,429 @@
+---
+title: "Map2004CCEFireAlt"
+author: "Anna Talucci"
+date: "2026-07-09"
+output: html_document
+---
+
+
+```{r clear environment, include=FALSE}
+rm(list=ls())
+```
+
+# Overview
+
+**PROJECT**
+FCS-FireAlt project
+
+**PURPOSE OF SCRIPT**
+Spatialize FIRE ALT dataset
+
+**INPUTS**
+- Data downloaded from Arctic Data Center https://arcticdata.io/catalog/view/doi%3A10.18739%2FA2RN3092P
+
+**OUTPUTS**
+- shapefile for EE
+
+**CRITICAL DETAILS**
+
+**WORKFLOW SUMMARY**
+1. 
+
+
+# Packages
+
+```{r}
+library(tidyverse)
+library(sf)
+library(mapview)
+library(ggspatial)
+library(prettymapr)
+library(rosm)   # north arrow, scale bar, basemap tiles
+library(cowplot)  
+library(maptiles)    # Esri/topo-style basemap tiles (closer match to your PDF)
+library(tidyterra)   # geom_spatraster_rgb() to plot maptiles output in ggplot
+library(ggnewscale)
+library(magick)
+```
+
+
+
+# Data 
+```{r}
+states = st_read("../data/cb_2018_us_state_500k/cb_2018_us_state_500k.shp")
+```
+
+```{r}
+access_pts = st_read("../outputs/shapefile/NetworkPoints.shp")
+```
+
+```{r}
+firealt = st_read("../outputs/shapefile/2026-05-13_FireAltPoints.shp")
+```
+
+```{r}
+# Define the path to your .gdb file
+gdb_file <- "../data/AlaskaFireHistory_PerimeterPolygons_gdb/AlaskaFireHistory_Polygons.gdb"
+
+# List all available layers inside the geodatabase
+st_layers(gdb_file)
+```
+
+```{r}
+perimeters = st_read("../data/AlaskaFireHistory_PerimeterPolygons_gdb/AlaskaFireHistory_Polygons.gdb")
+```
+
+```{r}
+access_pts
+firealt
+```
+
+```{r}
+ak = states %>% filter(NAME == "Alaska")
+```
+
+
+# Projection
+
+```{r}
+ak_wgs84 = st_transform(ak, crs = 4326)
+```
+
+# Map
+
+# For illustration (delete once you plug in real data):
+
+```{r}
+hubs <- st_as_sf(
+  data.frame(
+    name = c("Coldfoot", "Fairbanks", "Delta Junction"),
+    lon  = c(-150.1783, -147.7164, -145.7331),
+    lat  = c(67.2524, 64.8378, 64.0378)
+  ),
+  coords = c("lon", "lat"), crs = 4326
+)
+
+hubs_sf <- st_as_sf(hubs, coords = c("lon", "lat"), crs = 4326)
+
+# Reproject, buffer, reproject back
+hubs_proj <- st_transform(hubs_sf, crs = 3338)
+buffer_dist_m <- 100 * 1609.34
+hubs_buffer_sf <- st_buffer(hubs_proj, dist = buffer_dist_m)
+hubs_buffer_sf_wgs84 <- st_transform(hubs_buffer_sf, crs = 4326)
+
+```
+
+```{r}
+# Fairbanks, AK coordinates
+# Fairbanks, AK coordinates
+df <- data.frame(id = 1, name = "Fairbanks", lon = -147.7164, lat = 64.8378)
+point_sf <- st_as_sf(df, coords = c("lon", "lat"), crs = 4326)
+
+# Reproject, buffer, reproject back
+point_proj <- st_transform(point_sf, crs = 3338)
+buffer_dist_m <- 100 * 1609.34
+buffer_sf <- st_buffer(point_proj, dist = buffer_dist_m)
+buffer_sf_wgs84 <- st_transform(buffer_sf, crs = 4326)
+
+# Interactive map with both layers
+mapview(buffer_sf_wgs84, col.regions = "steelblue", alpha.regions = 0.3, layer.name = "100mi radius") +
+  mapview(point_sf, color = "black", col.regions = "black", layer.name = "Fairbanks, AK") +
+  mapview(access_pts, zcol = "access", layer.name = "access")
+  #mapview(helo_pts, color = "red", col.regions = "red", layer.name = "helo") +
+  #mapview(truck_pts, color = "yellow", col.regions = "yellow", layer.name = "truck")
+```
+
+
+```{r}
+
+#3. MAIN MAP
+# -------------------------------------------------------------------------
+# annotation_map_tile() pulls an OSM-style basemap (needs internet access
+# when you run this). Swap "cartolight" for "osm", "hotstyle", etc.
+ 
+# --- Basemap: Esri topo-style tiles (closer match to the reference PDF) ---
+# annotation_map_tile() (ggspatial/rosm) can only reach OSM-family servers,
+# which look different from your PDF's Esri-style terrain/refuge basemap.
+# maptiles can pull Esri tiles directly. Common providers to try:
+#   "Esri.WorldTopoMap"    - closest match to your PDF (terrain + labels)
+#   "Esri.NatGeoWorldMap"  - National Geographic style, also close
+#   "Esri.WorldStreetMap"  - plain street map, no terrain shading
+#   "CartoDB.PositronNoLabels" - light, minimal (previous default)
+ 
+
+
+# --- Fix for cut-off sites: compute combined extent of buffers + sites ---
+full_extent <- st_bbox(st_geometry(access_pts))
+
+ 
+# Pad the extent ~5% on each side so points aren't flush against the edge
+pad_x <- (full_extent["xmax"] - full_extent["xmin"]) * 0.05
+pad_y <- (full_extent["ymax"] - full_extent["ymin"]) * 0.05
+full_extent["xmin"] <- full_extent["xmin"] - pad_x
+full_extent["xmax"] <- full_extent["xmax"] + pad_x
+full_extent["ymin"] <- full_extent["ymin"] - pad_y
+full_extent["ymax"] <- full_extent["ymax"] + pad_y
+ 
+# Basemap tile fetch — bbox must be in the format maptiles expects (a bbox obj)
+basemap_tiles <- get_tiles(
+  x = st_as_sfc(full_extent) %>% st_set_crs(4326),
+  provider = "Esri.NatGeoWorldMap",
+  zoom = 10,          # increase for more detail (slower), decrease for coarser/faster
+  crop = TRUE
+)
+```
+
+
+```{r eval=FALSE, include=FALSE}
+inset_extent <- c(
+  xmin = inset_xlim[1], xmax = inset_xlim[2],
+  ymin = inset_ylim[1], ymax = inset_ylim[2]
+)
+```
+
+```{r}
+
+access_colors <- c(  "CCE"   = "#fc8d62",
+  "2004"   = "#66c2a5")
+
+biome_colors <- c(  "boreal"   = "#a6d854",
+  "tundra"   = "#8da0cb")
+```
+
+```{r}
+( main_map <- ggplot() +
+  geom_spatraster_rgb(data = basemap_tiles) +
+  geom_sf(data = perimeters, fill = "#f4cae4", alpha = 0.4,
+          color = "#f4cae4", linewidth = 0.3) +
+    
+        geom_sf(data = point_sf, shape = 24, size = 3,
+          fill = "purple", color = "black") +
+    geom_sf_text(data = point_sf, aes(label = name),
+               nudge_x = 0.6, nudge_y = -0.1,  size = 1.5) +
+    
+    geom_sf(data = firealt, aes(fill = biome),
+          shape = 21, size = 2.2, color = "black", stroke = 0.3) +
+  scale_fill_manual(values = biome_colors, name = "Fire ALT") +
+    
+    new_scale_fill() +
+    
+  geom_sf(data = access_pts, aes(fill = network),
+          shape = 21, size = 2.2, color = "black", stroke = 0.3) +
+  scale_fill_manual(values = access_colors, name = "Site Networks") +
+    
+  
+  
+
+  annotation_north_arrow(location = "tr", which_north = "true",
+                          style = north_arrow_fancy_orienteering(),
+                          height = unit(1., "cm"), width = unit(1., "cm")) +
+  annotation_scale(location = "bl", width_hint = 0.25, unit_category = "imperial") +
+  coord_sf(
+    xlim = c(full_extent["xmin"], full_extent["xmax"]),
+    ylim = c(full_extent["ymin"], full_extent["ymax"]),
+    expand = FALSE
+  ) +
+  theme_void() +
+  theme(
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 2),
+    legend.position = "none",#c(0.98, 0.75),
+    legend.justification = c(1, 0.5),
+    legend.background = element_rect(fill = alpha("white", 0.85), color = "grey40")
+  )
+)
+
+
+
+```
+
+```{r eval=FALSE, include=FALSE}
+inset_extent <- c(
+  xmin = inset_xlim[1], xmax = inset_xlim[2],
+  ymin = inset_ylim[1], ymax = inset_ylim[2]
+)
+```
+
+```{r}
+ggsave("../figures/2026-07-11_MapFairbanksInset.png", plot = main_map, 
+  width = 3, 
+  height = 2.5, 
+  units = "in",
+  dpi = 600,  
+  bg = "white" )
+```
+
+
+
+# Bounding Box
+
+```{r}
+full_extent
+```
+```{r}
+
+bbox_sf <- st_as_sfc(st_bbox(c(
+  xmin = -151.9171, xmax = -141.5487,
+  ymin =  63.2435, ymax = 66.4665
+), crs = 4326))   # match CRS to your main map data
+```
+
+
+# AK Map 
+
+## Project to EPSG:3338
+
+```{r}
+ak_3338 = st_transform(ak, crs = 3338)
+perimeters_3338 = st_transform(perimeters, crs = 3338)
+access_3338 = st_transform(access_pts, crs = 3338)
+box_3338 = st_transform(bbox_sf, crs = 3338)
+```
+
+## Map
+
+```{r eval=FALSE, include=FALSE}
+
+#3. MAIN MAP
+# -------------------------------------------------------------------------
+# annotation_map_tile() pulls an OSM-style basemap (needs internet access
+# when you run this). Swap "cartolight" for "osm", "hotstyle", etc.
+ 
+# --- Basemap: Esri topo-style tiles (closer match to the reference PDF) ---
+# annotation_map_tile() (ggspatial/rosm) can only reach OSM-family servers,
+# which look different from your PDF's Esri-style terrain/refuge basemap.
+# maptiles can pull Esri tiles directly. Common providers to try:
+#   "Esri.WorldTopoMap"    - closest match to your PDF (terrain + labels)
+#   "Esri.NatGeoWorldMap"  - National Geographic style, also close
+#   "Esri.WorldStreetMap"  - plain street map, no terrain shading
+#   "CartoDB.PositronNoLabels" - light, minimal (previous default)
+ 
+
+
+# --- Fix for cut-off sites: compute combined extent of buffers + sites ---
+full_extent_ak <- st_bbox(st_geometry(ak_3338)
+)
+ 
+# Pad the extent ~5% on each side so points aren't flush against the edge
+pad_x <- (full_extent_ak["xmax"] - full_extent_ak["xmin"]) * 0.05
+pad_y <- (full_extent_ak["ymax"] - full_extent_ak["ymin"]) * 0.05
+full_extent_ak["xmin"] <- full_extent_ak["xmin"] - pad_x
+full_extent_ak["xmax"] <- full_extent_ak["xmax"] + pad_x
+full_extent_ak["ymin"] <- full_extent_ak["ymin"] - pad_y
+full_extent_ak["ymax"] <- full_extent_ak["ymax"] + pad_y
+ 
+# Basemap tile fetch — bbox must be in the format maptiles expects (a bbox obj)
+basemap_tiles <- get_tiles(
+  x = st_as_sfc(full_extent_ak) %>% st_set_crs(4326),
+  provider = "Esri.WorldTopoMap",
+  zoom = 3,          # increase for more detail (slower), decrease for coarser/faster
+  crop = TRUE
+)
+```
+
+```{r}
+( ak_map <- ggplot() +
+  #geom_spatraster_rgb(data = basemap_tiles) +
+  geom_sf(data = ak_3338, fill = "gray", alpha = 0.2,
+          color = "gray", linewidth = 0.35) +  
+  # --- Perimeters: map fill to a constant so it gets a legend entry ---
+  geom_sf(data = perimeters_3338, aes(fill = "Fire Perimeters"),
+          alpha = 0.4, color = "#f4cae4", linewidth = 0.2) +
+  scale_fill_manual(values = c("#f4cae4"),
+                     name = NULL, guide = guide_legend(order = 1) ) +   # name = NULL removes an extra legend title
+  new_scale_fill() +
+    
+  geom_sf(data = firealt, aes(fill = biome),
+          shape = 21, size = 1., color = "black", stroke = 0.3) +
+  scale_fill_manual(values = biome_colors, name = "Fire ALT") +
+  
+  new_scale_fill() +
+    
+  geom_sf(data = access_3338, aes(fill = network),
+          shape = 21, size = 1., color = "black", stroke = 0.3) +
+  scale_fill_manual(values = access_colors, name = "Site Networks") +
+  #geom_sf(data = point_sf, shape = 24, size = 4,
+          #fill = "purple", color = "black") +
+  #geom_sf_text(data = point_sf, aes(label = name),
+              # nudge_y = 0.15, fontface = "bold", size = 3.5) +
+    geom_sf(data = box_3338, fill = NA, color = "black", linewidth = 0.5) +
+  annotation_north_arrow(location = "br", which_north = "true",
+                        style = north_arrow_fancy_orienteering(),
+                        height = unit(1., "cm"), width = unit(1., "cm"),
+                        pad_x = unit(0.5, "cm"),
+                        pad_y = unit(0.4, "cm")) +
+  annotation_scale(location = "br", width_hint = 0.3, unit_category = "imperial", pad_y = unit(-.01, "cm")) +
+  coord_sf(
+    xlim = c(full_extent_ak["xmin"], full_extent_ak["xmax"]),
+    ylim = c(full_extent_ak["ymin"], full_extent_ak["ymax"]),
+    expand = FALSE
+  ) +
+  theme_void() +
+  theme(
+  panel.border = element_rect(color = "black", fill = NA),
+  legend.position = c(0.98, 0.75),
+  legend.justification = c(1, 0.5),
+  
+  # Remove individual backgrounds so they don't double up or create seams
+  legend.background = element_blank(),
+  
+  # Single shared background around all legends together
+  legend.box.background = element_rect(fill = alpha("white", 1.0), color = "white"),
+  legend.box.margin = margin(7, 10, 7, 7),   # padding inside the box
+  legend.spacing.y = unit(0.15, "cm")        # tightens gaps between stacked legends
+)
+)
+
+
+
+```
+
+
+
+
+
+
+```{r}
+ggsave("../figures/2026-07-10_MapAlaska.png", plot =  ak_map, 
+  width = 6, 
+  height = 5, 
+  units = "in",
+  dpi = 600,  
+  bg = "white" )
+```
+
+
+# Read in image and place with cowplot
+
+```{r}
+insetMap <- image_read("../figures/2026-07-11_MapFairbanksInset.png")
+img_info <- image_info(insetMap) 
+img_aspect <- img_info$height / img_info$width
+inset_width <- 0.5
+inset_height <- inset_width * img_aspect   # preserves proportions
+```
+
+```{r eval=FALSE, include=FALSE}
+final_map <- ggdraw(ak_map) +
+  draw_image(insetMap, x = 0.0, y = 0.42, width = 0.5, height = 0.45,
+             hjust = 0, vjust = 0)  # positions relative to plot area (0–1 scale)
+```
+
+```{r}
+final_map <- ggdraw(ak_map) +
+  draw_image(insetMap, x = 0.0, y = 0.42,
+             width = inset_width, height = inset_height,
+             hjust = 0.08, vjust = -0.1)
+```
+
+```{r}
+final_map
+```
+
+```{r}
+ggsave("../figures/2026-07-11_MapAlaskaPlusInset.png", plot =  final_map, 
+  width = 6, 
+  height = 5, 
+  units = "in",
+  dpi = 600,  
+  bg = "white" )
+```
