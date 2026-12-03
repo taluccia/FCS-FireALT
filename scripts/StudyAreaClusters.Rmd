@@ -26,12 +26,7 @@ rm(list=ls())
 > **Updated:** 2026-11-24
 
 
----
-title: "Bounding Boxes for Samples"
-author: "Anna Talucci"
-date: "2026-11-23"
-output: html_document
----
+
 
 
 ```{r}
@@ -87,4 +82,24 @@ mapview(hulls)
 st_write(hulls, "../outputs/study_area/FCS_FireALT_studyAreaBoxes.shp", driver="ESRI Shapefile")
 ```
 
+# Clustered study areas
+
+```{r}
+hulls2 <- alt |>
+  dplyr::group_by(submtNm) |>
+  dplyr::summarise(geometry = st_union(geometry)) |>
+  st_convex_hull()
+```
+
+
+
+
+```{r}
+
+mapview(hulls2)
+```
+
+```{r}
+st_write(hulls, "../outputs/study_area/FCS_FireALT_studyAreaBoxes.shp", driver="ESRI Shapefile")
+```
 

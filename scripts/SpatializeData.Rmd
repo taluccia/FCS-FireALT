@@ -155,6 +155,14 @@ df_to_sf <- function(x){
     df_to_sf() )
 ```
 
+```{r}
+( raw_pts = raw_df %>% 
+    df_to_sf() %>%
+    filter(cntryId %in% c("US", "CA")) %>%
+    dplyr::select(submitNm, year, lat, lon,distur,paired, fireYr, estDepth)
+  )
+```
+
 # plot
 
 ```{r}
@@ -170,4 +178,7 @@ mapview(alt_pts, zcol = "distur", col.regions = my_colors)
 st_write(alt_pts, "../outputs/shapefile/2026-05-13_FireAltPoints.shp", driver="ESRI Shapefile")
 ```
 
+```{r eval=FALSE, include=FALSE}
+st_write(raw_pts, "../outputs/shapefile/2026-12-02_FireAltRawPoints.shp", driver="ESRI Shapefile")
+```
 
