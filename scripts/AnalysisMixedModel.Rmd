@@ -1,0 +1,157 @@
+---
+title: "AnalysisMixedModel"
+author: "Anna Talucci"
+date: "2026-12-03"
+output: html_document
+---
+
+```{r clear environment, include=FALSE}
+rm(list=ls())
+```
+```{r}
+options(scipen = 999)
+```
+# Overview
+
+> **Project:** FCS-FireAlT
+>
+> **Purpose:** ML analysis
+>
+> **Inputs:** From organize Variable scripts
+
+>
+> **Output:** csv
+>
+> **Status:** 🚧 in progress
+>
+> **Updated:** 2026-12-02
+
+
+
+# Packages
+
+```{r}
+if (!require("pacman")) {
+  install.packages("pacman")
+}
+
+pacman::p_load(
+  tidyverse,
+  lme4,
+  lmerTest, 
+  performance,
+  yardstick,
+  sjPlot,
+  broom.mixed,
+  ggplot2,
+  mgcv
+)
+
+```
+
+
+
+# Data
+
+```{r}
+data = read_csv("../outputs/data4analysis/2026-12-03_terrain_climate_spectral_diff_4analysis.csv")
+```
+
+
+# view data
+
+```{r}
+n_distinct(data$fireYr_burned)
+n_distinct(data$tsf)
+```
+
+```{r}
+data %>% 
+  group_by(submitNm, fireYr_burned) %>%
+  summarize(n = n())
+  
+```
+
+```{r}
+min(data$tsf)
+max(data$tsf)
+```
+
+```{r}
+summary(df$estDepth_diff)
+```
+
+```{r}
+sd(df$estDepth_diff)
+```
+```{r}
+df %>% filter(estDepth_diff > 100 | estDepth_diff < -50) %>%
+  dplyr::select(fireYr_burned, tsf, estDepth_diff, HLI_diff, nbr_diff)
+```
+# Finalize columns of interest
+
+```{r}
+colSums(is.na(data))
+```
+
+```{r}
+( df = data %>% dplyr::select(paired, year, fireYr_burned, estDepth_diff, HLI_diff, ruggedness_diff, nbr_diff, ndvi_diff, ndwi_diff, PAS_diff, MSP_diff, DD5_diff, tsf) %>% drop_na() )
+```
+
+```{r}
+min(df$tsf)
+max(df$tsf)
+```
+
+```{r}
+min(df$HLI_diff)
+max(df$HLI_diff)
+```
+
+library(lme4); library(lmerTest); library(performance)
+```{r}
+df_m <- df %>%
+  mutate(across(c(HLI_diff, ruggedness_diff, nbr_diff, ndvi_diff, DD5_diff, PAS_diff, MSP_diff),
+                ~ as.numeric(scale(.x)))) %>%   # standardize so coefficients are comparable
+  mutate(log_tsf = log(tsf + 1))
+
+m1 <- lmer(estDepth_diff ~ log_tsf + nbr_diff + HLI_diff + PAS_diff + (1 | fireYr_burned),
+           data = df_m, REML = TRUE)
+summary(m1)
+r2_nakagawa(m1)
+check_model(m1)
+```
+```{r}
+folds <- unique(df_m$fireYr_burned)
+cv_pred <- map_dfr(folds, function(f) {
+  train <- filter(df_m, fireYr_burned != f); test <- filter(df_m, fireYr_burned == f)
+  m <- lmer(formula(m1), data = train)
+  tibble(obs = test$estDepth_diff, pred = predict(m, newdata = test, allow.new.levels = TRUE))
+})
+yardstick::rmse(cv_pred, obs, pred)
+```
+
+```{r}
+
+g1 <- gam(estDepth_diff ~ s(tsf, k = 5) + nbr_diff + HLI_diff + PAS_diff +
+            s(fireYr_burned, bs = "re"),
+          data = df, method = "REML")   # fire_id must be a factor
+summary(g1); plot(g1, pages = 1)
+```
+
+
+```{r}
+   # install.packages("sjPlot")
+plot_model(m1, type = "std", show.values = TRUE, sort.est = TRUE)
+```
+
+```{r}
+# or with broom.mixed + ggplot for full control
+
+tidy(m1, effects = "fixed", conf.int = TRUE) %>%
+  filter(term != "(Intercept)") %>%
+  ggplot(aes(estimate, reorder(term, estimate))) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high)) +
+  labs(x = "Effect on estDepth_diff (per 1 SD)", y = NULL)
+```
