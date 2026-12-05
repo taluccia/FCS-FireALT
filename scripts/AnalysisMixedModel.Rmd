@@ -44,7 +44,8 @@ pacman::p_load(
   sjPlot,
   broom.mixed,
   ggplot2,
-  mgcv
+  mgcv,
+  ggeffects
 )
 
 ```
@@ -59,43 +60,138 @@ data = read_csv("../outputs/data4analysis/2026-12-03_terrain_climate_spectral_di
 
 
 # view data
+```{r}
+data
+```
 
 ```{r}
 n_distinct(data$fireYr_burned)
 n_distinct(data$tsf)
 ```
+```{r}
+sum(is.na(data$fireId.x))
+data %>% filter(is.na(fireId.x)) %>% count(fireYr_burned, siteId)
+data %>% filter(is.na(fireId.x)) 
+```
 
 ```{r}
-data %>% 
-  group_by(submitNm, fireYr_burned) %>%
-  summarize(n = n())
+data %>% filter(submitNm == "Olefeldt")
+```
+
+# Fix fire id missing 
+
+```{r}
+
+data_df = data %>% 
+  rename(fire_id = fireId.x) %>% 
+  dplyr::select(-fireId.y) %>%
+  mutate(siteId = str_replace_all(siteId, " ", "")) %>%
+  mutate(siteId = case_match(siteId,
+    "Lutose2007"   ~ "lutose_2007",
+    .default = siteId))
+```
+
+```{r}
+missing_sites <- data_df %>%
+  filter(is.na(fire_id)) %>%
+  distinct(fireYr_burned, siteId) %>%
+  arrange(fireYr_burned, siteId)
+
+print(missing_sites, n=32)          # these are the sites you need to assign
+nrow(missing_sites)
+
+```
+
+```{r}
+# ── 2. Manual lookup table: edit this part ────────────────────────────────────
+# One row per site (or per site group) you want to assign.
+# Replace the example values with your own.
+manual_ids <- tribble(
+  ~fireYr_burned, ~siteId, ~fire_id_manual,
+  1964,           "samba_1967",   "Fire_samba_1967_1964",
+  1967,           "samba_1967",   "Fire_samba_1967_1967",
+  1972,           "YKD",          "Fire_YKD_1972",
+  1975,           "camsell_1975", "Fire_1camsell_1975",
+  1982,           "zama_1984",   "Fire_zama_1984_1982",
+  1983,           "BCB",         "Fire_BCB_1983",
+  1984,           "zama_1984",          "Fire_zama_1984_1984",
+  1995,           "fortsimpson_1995", "Fire_fortsimpson_1995_1995",
+  2000,           "lutose_2000",   "Fire_lutose_2000_2000",
+  2003,           "HCB",         "Fire_HCB_2003",
+  2004,           "NCB_NEW",          "Fire_NCB_NEW_2004",
+  2004,           "NCB_OLD",         "Fire_NCB_OLD_2004",
+  2005,           "DALTON_1",        "Fire_Dalton_2005",        
+  2005,           "DALTON_2",         "Fire_Dalton_2005",       
+  2006,           "fortsimpson_2006", "Fire_fortsimpson_2006_2006",
+  2007,           "ANKB",              "Fire_ANKB_2007", 
+  2007,           "lutose_2007",        "Fire_lutose_2007_2007",   
+  2008,           "lutose_2000",       "Fire_lutose_2000_2008",    
+  2008,           "lutose_2007",     "Fire_lutose_2007_2008",    
+  2012,           "lutose_2000",     "Fire_lutose_2000_2012",    
+  2012,           "lutose_2012",     "Fire_lutose_2012_2012",    
+  2013,           "samba_2013",   "Fire_samba_2013_2013",   
+  2014,           "kakisa_2014",   "Fire_kakisa_2014_2014",  
+  2014,           "kakiska_2014",    "Fire_kakiska_2014_2014",
+  2014,           "scotty_2014",  "Fire_scotty_2014_2014",     
+  2015,           "BCB",          "Fire_BCB_2015",             
+  2015,           "HCB",       "Fire_HCB_2015",       
+  2015,           "NCB_NEW",    "Fire_NCB_NEW_2015",     
+  2015,           "NCB_OLD",    "Fire_NCB_OLD_2015",         
+  2015,           "YKD",           "Fire_YKD_2015",          
+  2015,           "YKDB",         "Fire_YKDB_2015",            
+  2019,           "Lutose2019",     "Fire_Lutose2019_2019",
   
+)
+
+
+manual_ids <- manual_ids %>%
+  mutate(siteId = as.character(siteId))
 ```
 
-```{r}
-min(data$tsf)
-max(data$tsf)
-```
 
 ```{r}
-summary(df$estDepth_diff)
+df_m <- data_df%>%
+  mutate(siteId = as.character(siteId)) %>%
+  left_join(manual_ids, by = c("fireYr_burned", "siteId")) %>%
+  mutate(fire_id = coalesce(as.character(fire_id), fire_id_manual)) %>%
+  select(-fire_id_manual)
 ```
 
+
 ```{r}
-sd(df$estDepth_diff)
+missing_sites <- df_m %>%
+  filter(is.na(fire_id)) %>%
+  distinct(fireYr_burned, siteId) %>%
+  arrange(fireYr_burned, siteId)
+
+print(missing_sites, n=32)          # these are the sites you need to assign
+nrow(missing_sites)
+
 ```
-```{r}
-df %>% filter(estDepth_diff > 100 | estDepth_diff < -50) %>%
-  dplyr::select(fireYr_burned, tsf, estDepth_diff, HLI_diff, nbr_diff)
-```
+
+
+
+
+
+
+
 # Finalize columns of interest
 
 ```{r}
 colSums(is.na(data))
 ```
-
 ```{r}
-( df = data %>% dplyr::select(paired, year, fireYr_burned, estDepth_diff, HLI_diff, ruggedness_diff, nbr_diff, ndvi_diff, ndwi_diff, PAS_diff, MSP_diff, DD5_diff, tsf) %>% drop_na() )
+df_m_uid <- df_m %>% mutate(site_uid = interaction(fireYr_burned, siteId, drop = TRUE)) %>% mutate(fire_uid = interaction(fire_id, siteId, drop = TRUE))
+
+
+n_distinct(df_m_uid$site_uid)  
+n_distinct(df_m_uid$fire_uid)  # should be 122
+
+
+
+```
+```{r}
+( df = df_m_uid %>% dplyr::select(fire_uid, siteId, fire_id, paired, year, fireYr_burned, estDepth_diff, HLI_diff, ruggedness_diff, nbr_diff, ndvi_diff, ndwi_diff, PAS_diff, MSP_diff, DD5_diff, tsf) %>% drop_na() %>% filter(estDepth_diff < 150) )
 ```
 
 ```{r}
@@ -114,13 +210,40 @@ df_m <- df %>%
   mutate(across(c(HLI_diff, ruggedness_diff, nbr_diff, ndvi_diff, DD5_diff, PAS_diff, MSP_diff),
                 ~ as.numeric(scale(.x)))) %>%   # standardize so coefficients are comparable
   mutate(log_tsf = log(tsf + 1))
+```
 
-m1 <- lmer(estDepth_diff ~ log_tsf + nbr_diff + HLI_diff + PAS_diff + (1 | fireYr_burned),
+```{r}
+m1 <- lmer(estDepth_diff ~ log_tsf + nbr_diff + HLI_diff + PAS_diff + (1 | submitNm/siteId),
            data = df_m, REML = TRUE)
 summary(m1)
 r2_nakagawa(m1)
-check_model(m1)
+
 ```
+
+```{r}
+m2 <- lmer(estDepth_diff ~ log_tsf + nbr_diff + HLI_diff + PAS_diff + (1 | fire_uid),
+           data = df_m, REML = TRUE)
+
+summary(m2)
+
+```
+
+```{r}
+m4 <- lmer(estDepth_diff ~ log_tsf + nbr_diff + HLI_diff + PAS_diff + (1 | fire_id/siteId), data = df_m)
+VarCorr(m4); isSingular(m4)
+```
+
+```{r}
+summary(m4)$coefficients
+ggpredict(m4, terms = "log_tsf [0.7, 1.8, 3.9]")
+```
+
+```{r}
+library(ggeffects)
+ggpredict(m2, terms = "log_tsf [0.7, 1.8, 3.9]")   # roughly 1, 5, 50 years
+# or, if log_tsf was standardized, predict at the matching scaled values
+```
+check_model(m1)
 ```{r}
 folds <- unique(df_m$fireYr_burned)
 cv_pred <- map_dfr(folds, function(f) {
@@ -154,4 +277,9 @@ tidy(m1, effects = "fixed", conf.int = TRUE) %>%
   geom_vline(xintercept = 0, linetype = "dashed") +
   geom_pointrange(aes(xmin = conf.low, xmax = conf.high)) +
   labs(x = "Effect on estDepth_diff (per 1 SD)", y = NULL)
+```
+```{r}
+  # install.packages("ggeffects")
+pred <- ggpredict(m1, terms = "log_tsf [all]")   # or "tsf [0:114 by=2]"
+plot(pred, show_data = TRUE)   # overlays the raw pairs
 ```

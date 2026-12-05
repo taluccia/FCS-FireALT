@@ -56,6 +56,8 @@ library(rsample)
 library(tidyverse)
 library(purrr)
 library(stringr)
+library(shapviz)
+library(fastshap)
 ```
 
 # Data
@@ -71,7 +73,7 @@ colSums(is.na(data))
 ```
 
 ```{r}
-( df = data %>% dplyr::select(paired, year, fireYr_burned, estDepth_diff, HLI_diff, ruggedness_diff, nbr_diff, ndvi_diff, ndwi_diff, PAS_diff, MSP_diff, DD5_diff, tsf) %>% drop_na() )
+( df = data %>% dplyr::select(paired,siteId, year, fireYr_burned, estDepth_diff, HLI_diff, ruggedness_diff, nbr_diff, ndvi_diff, ndwi_diff, PAS_diff, MSP_diff, DD5_diff, tsf) %>% drop_na() )
 ```
 
 
@@ -84,7 +86,7 @@ set.seed(123)
  # <-- update to your dataframe
 
 # Split data (group-based, same structure as before)
-df_split <- group_initial_split(df, group = fireYr_burned, prop = 0.8)
+df_split <- group_initial_split(df, group = siteId, prop = 0.8)
 df_train <- training(df_split)
 df_test  <- testing(df_split)
 
@@ -94,7 +96,7 @@ cv_folds <- vfold_cv(df_train, v = 5)
 # ── Recipes ──────────────────────────────────────────────────────────────────
 # Update outcome variable name (replace `outcome` with your continuous variable)
 base_recipe <- recipe(estDepth_diff ~ ., data = df_train) %>%
-  update_role(paired, fireYr_burned, new_role = "id") %>%
+  update_role(paired,siteId, fireYr_burned, new_role = "id") %>%
   step_rm() %>%      # list them explicitly
   step_novel(all_nominal_predictors()) %>%
   step_unknown(all_nominal_predictors()) %>%
@@ -204,7 +206,7 @@ print(best_models)
 ```
 
 ```{r eval=FALSE, include=FALSE}
-write.csv(best_models, '../outputs/analysis_ml/2026-12-03_MLSelection.csv', row.names=F)
+write.csv(best_models, '../outputs/analysis_ml/2026-12-04_MLSelection.csv', row.names=F)
 ```
 
 
@@ -249,6 +251,50 @@ test_predictions %>%
   geom_hline(yintercept = 0, color = "red", linetype = "dashed") +
   labs(x = "Predicted", y = "Residual", title = "Residual Plot") +
   theme_minimal()
+```
+
+
+```{r}
+library(shapviz)
+library(xgboost)
+```
+
+# XBGboost Model
+```{r}
+best_xgb_params <- tune_results$xgb %>%
+  select_best(metric = "rmse")
+
+final_xgb_wf <- xgb_wf %>%
+  finalize_workflow(best_xgb_params)
+
+final_fit_xgb <- last_fit(final_xgb_wf, df_split, metrics = my_metrics)
+
+collect_metrics(final_fit_xgb)
+test_predictions_xgb <- collect_predictions(final_fit_xgb)
+
+```
+
+```{r}
+
+fit_wf    <- extract_workflow(final_fit_xgb)
+xgb_model <- extract_fit_engine(fit_wf)    # should be class "xgb.Booster"
+class(xgb_model)
+
+rec_fit <- extract_recipe(fit_wf)
+X_train <- bake(rec_fit, new_data = df_train, all_predictors())
+X_mat   <- as.matrix(X_train)
+```
+
+```{r}
+library(shapviz)
+
+sv <- shapviz(xgb_model, X_pred = X_mat, X = X_train)
+```
+
+```{r}
+sv_importance(sv, kind = "bar")
+sv_importance(sv, kind = "beeswarm")
+sv_dependence(sv, "tsf", color_var = "auto")
 ```
 
 # ── 3. Extract Final Fitted Model Object ──────────────────────────────────────
@@ -450,8 +496,7 @@ sv <- shapviz(shap_vals, X = X_train_df)
 ```
 
 ```{r}
-library(shapviz)
-library(fastshap)
+
 
 # Extract ranger model and prep training matrix
 ranger_model <- extract_fit_engine(final_fit)
