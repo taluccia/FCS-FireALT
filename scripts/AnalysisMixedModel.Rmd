@@ -212,7 +212,7 @@ df_m <- df %>%
   mutate(log_tsf = log(tsf + 1))
 ```
 
-```{r}
+```{r eval=FALSE, include=FALSE}
 m1 <- lmer(estDepth_diff ~ log_tsf + nbr_diff + HLI_diff + PAS_diff + (1 | submitNm/siteId),
            data = df_m, REML = TRUE)
 summary(m1)
@@ -238,12 +238,39 @@ summary(m4)$coefficients
 ggpredict(m4, terms = "log_tsf [0.7, 1.8, 3.9]")
 ```
 
+
+
 ```{r}
-library(ggeffects)
-ggpredict(m2, terms = "log_tsf [0.7, 1.8, 3.9]")   # roughly 1, 5, 50 years
-# or, if log_tsf was standardized, predict at the matching scaled values
+  # install.packages("ggeffects")
+pred <- ggpredict(m4, terms = "log_tsf [all]")   # or "tsf [0:114 by=2]"
+plot(pred, show_data = TRUE)   # overlays the raw pairs
 ```
-check_model(m1)
+
+library(ggplot2)
+```{r}
+pred <- ggpredict(m4, terms = "log_tsf [all]")
+raw  <- df_m   # must contain log_tsf and estDepth_diff
+
+yrs <- c(1, 2, 5, 10, 25, 50, 100)
+
+( fig = ggplot(pred, aes(x, predicted)) +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "#B79A5E") +
+  geom_point(data = raw, aes(log_tsf, estDepth_diff),
+             inherit.aes = FALSE, color="#7784B7", alpha = 0.25, size = 2) +
+  geom_ribbon(aes(ymin = conf.low, ymax = conf.high), color = "#AAB7E8", fill = "#AAB7E8", alpha = 0.25) +
+  geom_line(linewidth = 1.2, color = "#1A2659") +
+  scale_x_continuous(breaks = log(yrs + 1), labels = yrs) +
+  coord_cartesian(ylim = c(-60, 100)) +   # zoom so the 2 extreme-fire points don't squash the line
+  labs(x = "Years since fire (log scale)",
+       y = "Burned minus unburned ALT (cm)") +
+  theme_classic(base_size = 18)
+)
+```
+
+```{r}
+ggsave("../figures/powerpoint/2026-12-05_DeltaALT_tsf_ppt.png", plot=fig, width = 8, height =5, units = c("in"), dpi=600, bg = "white" )
+```
+
 ```{r}
 folds <- unique(df_m$fireYr_burned)
 cv_pred <- map_dfr(folds, function(f) {
@@ -277,9 +304,4 @@ tidy(m1, effects = "fixed", conf.int = TRUE) %>%
   geom_vline(xintercept = 0, linetype = "dashed") +
   geom_pointrange(aes(xmin = conf.low, xmax = conf.high)) +
   labs(x = "Effect on estDepth_diff (per 1 SD)", y = NULL)
-```
-```{r}
-  # install.packages("ggeffects")
-pred <- ggpredict(m1, terms = "log_tsf [all]")   # or "tsf [0:114 by=2]"
-plot(pred, show_data = TRUE)   # overlays the raw pairs
 ```
